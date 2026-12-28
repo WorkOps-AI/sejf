@@ -80,3 +80,6 @@ npm run test:e2e
 ```
 
 ## Znane ograniczenia
+
+- Ruch między Caddy, API i bazą w sieci Dockera nie jest szyfrowany. HTTPS chroni drogę od
+  przeglądarki do Caddy.
