@@ -1,0 +1,10 @@
+# Do obrazów trafia tylko to, co wymienione niżej. Plik .env nie może się tam znaleźć.
+*
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!apps
+!db/migrations
+**/node_modules
+**/dist

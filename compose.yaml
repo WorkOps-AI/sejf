@@ -1,0 +1,86 @@
+name: sejf
+
+# Wspólne ograniczenia kontenerów: system plików tylko do odczytu, żadnych uprawnień jądra,
+# żadnego podnoszenia uprawnień.
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: sejf
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORD:?}
+      DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD:?}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Przez TCP, bo w trakcie inicjalizacji baza odpowiada już na gnieździe lokalnym.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "sejf"]
+      interval: 2s
+      retries: 30
+
+  # Jednorazowe zadanie: wykonuje migracje jako właściciel i kończy pracę.
+  migrate:
+    <<: *hardening
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ["node", "apps/api/src/migrate.ts"]
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: sejf
+      PGUSER: sejf_owner
+      PGPASSWORD: ${DB_OWNER_PASSWORD:?}
+    depends_on:
+      db: { condition: service_healthy }
+
+  # API zna tylko hasło roli aplikacji.
+  api:
+    <<: *hardening
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    environment:
+      PGHOST: db
+      PGPORT: 5432
+      PGDATABASE: sejf
+      PGUSER: sejf_app
+      PGPASSWORD: ${DB_APP_PASSWORD:?}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 2s
+      retries: 30
+
+  web:
+    <<: *hardening
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 2s
+      retries: 30
+
+  # Jedyne wejście z hosta, i tylko z tego komputera.
+  caddy:
+    <<: *hardening
+    image: caddy:2.11.9-alpine
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    tmpfs: [/config]
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    healthcheck:
+      # Tylko tu pomijamy weryfikację certyfikatu: kontener pyta sam siebie.
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://localhost:8443/"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db-data:
+  caddy-data:
