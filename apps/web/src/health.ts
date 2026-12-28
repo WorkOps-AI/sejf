@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Zod przyspiesza walidację kodem tworzonym w locie, a nasze CSP go zabrania. Wyłączamy to.
+z.config({ jitless: true });
+
 const healthResponse = z.object({ database: z.enum(['up', 'down']) });
 
 export type Health = 'up' | 'down' | 'unreachable';
