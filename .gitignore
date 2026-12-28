@@ -1,0 +1,11 @@
+# Sekrety: w repo jest tylko .env.example z nazwami zmiennych
+.env
+.env.*
+!.env.example
+
+node_modules/
+dist/
+*.tsbuildinfo
+test-results/
+playwright-report/
+.DS_Store
