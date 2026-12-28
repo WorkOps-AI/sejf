@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Token zadania może tylko czytać repo.
+permissions:
+  contents: read
+
+# Akcje są przypięte do skrótu commita, bo tag można przesunąć na inny kod.
+jobs:
+  code:
+    name: Typy, lint, testy jednostkowe, npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit
+
+  stack:
+    name: Cała aplikacja, test integracyjny, e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      # Świeży klon nie ma .env, więc start.sh losuje hasła na czas tego zadania.
+      - run: ./start.sh
+      - run: npm run test:integration
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npm run test:e2e
+      - if: failure()
+        run: docker compose logs
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # cała historia, nie tylko ostatni commit
+      - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --verbose
+
+  sast:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: >
+          docker run --rm -v "$PWD:/src:ro" semgrep/semgrep:1.190.0
+          semgrep scan --error --metrics=off
+          --config p/default --config p/typescript --config p/react --config p/dockerfile --config p/github-actions

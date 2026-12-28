@@ -1,0 +1,28 @@
+{
+	# Bez zdalnego API do zmiany konfiguracji i bez przekierowania z portu 80, którego nie wystawiamy.
+	admin off
+	auto_https disable_redirects
+	# Kontener nie ma systemowego magazynu certyfikatów, do którego warto coś instalować.
+	skip_install_trust
+}
+
+https://localhost:8443 {
+	# Certyfikat z lokalnego urzędu, który Caddy tworzy sobie sam. Klucz nie trafia do repo.
+	tls internal
+
+	# Świadomie bez HSTS: na localhost zablokowałby zwykłe http innym projektom.
+	header {
+		Content-Security-Policy "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# handle_path ucina przedrostek: /api/health trafia do API jako /health.
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+	handle {
+		reverse_proxy web:8080
+	}
+}
